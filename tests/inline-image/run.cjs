@@ -291,6 +291,31 @@ function check(name, ok, detail) {
   );
   check("标签沿用了记过的名字", restoredChips.length === 1 && restoredChips[0].ref.label === "a.png", restoredChips[0] && restoredChips[0].ref.label);
 
+  console.log("[3i3] Ctrl+Shift+V：不管字数，短文本也直接折成 .md 文件");
+  const hotkeyFold = await page.evaluate(() => {
+    window.__resetCalls();
+    /* 先派发热键 keydown（真实里 paste 紧随其后到达），再派发一次很短的粘贴 */
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", ctrlKey: true, shiftKey: true, bubbles: true }));
+    const text = "很短的一段文字，远不到 2000 字";
+    const result = window.__paste([], text);
+    return { prevented: result.prevented, chars: text.length };
+  });
+  await page.waitForTimeout(400);
+  const hotkeyCalls = await page.evaluate(() => ({ saves: window.__calls.saves, chips: window.__calls.chips, texts: window.__calls.texts }));
+  check("热键粘贴被接管", hotkeyFold.prevented === true, hotkeyFold.prevented);
+  check("短文本也落成 .md", hotkeyCalls.saves.length === 1 && /name=pasted-text-\d+\.md/u.test(hotkeyCalls.saves[0].url), hotkeyCalls.saves.map((s) => s.url));
+  check("插了胶囊、没把文字塞进输入框", hotkeyCalls.chips.length === 1 && hotkeyCalls.texts.length === 0, hotkeyCalls.texts.length);
+
+  console.log("[3i4] 热键是一次性的：紧接着的普通短粘贴不再折成文件");
+  const afterHotkey = await page.evaluate(() => {
+    window.__resetCalls();
+    const result = window.__paste([], "这次没有按热键，应该正常当文字");
+    return { prevented: result.prevented };
+  });
+  await page.waitForTimeout(300);
+  const afterHotkeyCalls = await page.evaluate(() => ({ saves: window.__calls.saves.length, chips: window.__calls.chips.length, texts: window.__calls.texts.length }));
+  check("不接管、不落盘", afterHotkey.prevented !== true && afterHotkeyCalls.saves === 0 && afterHotkeyCalls.chips === 0, { ...afterHotkey, ...afterHotkeyCalls });
+
   console.log("[4] 输入框里没有附件栏的迹象（插件不产原生附件）");
   const rails = await page.evaluate(() => document.querySelectorAll("[data-dsh-inline-image-preview]").length);
   check("初始没有浮层", rails === 0, rails);

@@ -67,6 +67,10 @@ window.__ModuleLoader__.load({
 		var TEXT_PREVIEW_MAX = 460;
 		/** 文本预览里 <pre> 的标记属性。 */
 		var TEXT_ATTR = "data-dsh-inline-image-text";
+		/** Ctrl+Shift+V 的「强制折成文件」窗口（毫秒）：keydown 武装，paste 到达时消费一次。 */
+		var FOLD_HOTKEY_MS = 1200;
+		/** 武装截止时间戳；0 表示当前没有武装。 */
+		var foldHotkeyUntil = 0;
 		/** 转录里允许「仅凭文字」认出来的行内标签：段落/输入框根不算（它们的 textContent 可能正好是文件名）。 */
 		var INLINE_TAGS = { SPAN: true, A: true, B: true, STRONG: true, EM: true, I: true, CODE: true };
 		/** 草稿变化后多久检查一次「有没有裸的 @图片路径」——防抖，别每敲一个字都算。 */
@@ -437,9 +441,20 @@ window.__ModuleLoader__.load({
 					text = "";
 				}
 				if (files.length === 0) {
-					/* 纯文字粘贴，两条自己接管的路径：
-					   ① 里面带着图片的 @路径（典型场景：「全选复制自己的草稿再粘回来」）→ 自己拼回胶囊；
-					   ② 长文本（≥ TEXT_FOLD_CHARS，现为 2000 字符）→ 折成 .md 文件引用，而不是把几千字塞进输入框。 */
+					/* ① Ctrl+Shift+V：不管多少字、也不管内容是不是 @路径，一律折成 .md 文件（一次性窗口）。 */
+					var forced = foldHotkeyUntil !== 0 && Date.now() <= foldHotkeyUntil;
+					if (forced) foldHotkeyUntil = 0;
+					if (forced && text !== "") {
+						var shellForced = resolveShell();
+						if (shellForced === null) return;
+						event.preventDefault();
+						event.stopImmediatePropagation();
+						foldTextToChip(shellForced, text);
+						return;
+					}
+					/* ② 纯文字粘贴，另外两条自己接管的路径：
+					   里面带着图片的 @路径（典型场景：「全选复制自己的草稿再粘回来」）→ 自己拼回胶囊；
+					   长文本（≥ TEXT_FOLD_CHARS，现为 2000 字符）→ 折成 .md 文件引用，而不是把几千字塞进输入框。 */
 					var plan = planTextPaste(text);
 					if (plan !== null) {
 						var shellForText = resolveShell();
@@ -1470,7 +1485,23 @@ window.__ModuleLoader__.load({
 
 		/** Esc 收起（别的按键不动，用户可能正要在输入框里打字）。 */
 		function onKeydown(event) {
-			if (event !== null && event !== void 0 && event.key === "Escape") hidePreview();
+			try {
+				if (event !== null && event !== void 0 && event.key === "Escape") hidePreview();
+				/* Ctrl+Shift+V：下一次粘贴不管多短都直接折成 .md 文件。
+				   paste 事件本身不带修饰键，所以在这里先「武装」一个短窗口（1.2s），
+				   粘贴到达时只要还在窗口内就按强制折叠处理。 */
+				if (
+					event !== null &&
+					event !== void 0 &&
+					event.ctrlKey === true &&
+					event.shiftKey === true &&
+					(event.key === "v" || event.key === "V" || event.code === "KeyV")
+				) {
+					foldHotkeyUntil = Date.now() + FOLD_HOTKEY_MS;
+				}
+			} catch (error) {
+				/* 键盘观察不许出戏 */
+			}
 		}
 
 		/* ════════════════════════════ 会话桥 ════════════════════════════ */
