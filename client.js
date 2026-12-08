@@ -495,6 +495,28 @@ window.__ModuleLoader__.load({
 		var MENTION_RE = /@(?:"([^"\n\r]*)"|([^\s@]+))/gu;
 
 		/**
+		 * 内存表里没有这个显示名时，从 localStorage 现读一次并塞回内存。
+		 *
+		 * 这张表是跨插件约定：dsh-appshot 之类把图片/文本落成文件后，会把「文件名 → 路径」
+		 * 写进同一个键，否则它们的胶囊拿不到悬停预览（它们的插入不经过本插件）。
+		 */
+		function labelFromStorage(label) {
+			if (typeof label !== "string" || label === "") return void 0;
+			try {
+				var raw = window.localStorage.getItem(LABEL_KEY);
+				if (raw === null || raw === "") return void 0;
+				var parsed = JSON.parse(raw);
+				if (parsed === null || typeof parsed !== "object") return void 0;
+				var path = parsed[label];
+				if (typeof path !== "string" || path === "") return void 0;
+				labels.set(label, path);
+				return path;
+			} catch (error) {
+				return void 0;
+			}
+		}
+
+		/**
 		 * 把这个路径对应的显示名找出来：优先用我们记过的名字（落盘名/原文件名），
 		 * 否则退回路径最后一段 —— 和官方 chip 的 label 一致。
 		 */
@@ -1392,7 +1414,10 @@ window.__ModuleLoader__.load({
 			}
 			var title = node.getAttribute("title");
 			if (title !== null && title !== "") {
-				if (labels.has(title)) return { path: labels.get(title), label: title };
+				/* 表里没有就现读一次 localStorage：别的插件（如 dsh-appshot）也会往这张表里写，
+				   它们插的胶囊不该因为「我启动时还没这一条」就丢掉悬停预览。 */
+				var knownTitle = labels.has(title) ? labels.get(title) : labelFromStorage(title);
+				if (typeof knownTitle === "string" && knownTitle !== "") return { path: knownTitle, label: title };
 				var fromTitle = mentionPathOf(title) || barePathOf(title);
 				if (fromTitle !== null) return { path: fromTitle, label: labelForPath(fromTitle) };
 			}
